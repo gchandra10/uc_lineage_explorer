@@ -1,0 +1,1102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unity Catalog Lineage Explorer</title>
+    <script src="https://unpkg.com/vis-network@9.1.6/standalone/umd/vis-network.min.js"></script>
+    <style>
+        :root {
+            --bg: #eef2f6;
+            --header: #ffffff;
+            --panel: #ffffff;
+            --panel-subtle: #f8fafc;
+            --canvas: #f6f8fb;
+            --canvas-grid: #e9eef4;
+            --text: #202124;
+            --text-muted: #5f6368;
+            --text-soft: #80868b;
+            --border: #d7dee7;
+            --border-strong: #c5cfdb;
+            --primary: #1a73e8;
+            --primary-dark: #1557b0;
+            --primary-soft: #e8f0fe;
+            --success: #188038;
+            --success-soft: #e6f4ea;
+            --warning: #b06000;
+            --warning-soft: #fef7e0;
+            --purple: #5e35b1;
+            --teal: #0f766e;
+            --shadow-sm: 0 1px 2px rgba(60, 64, 67, 0.10);
+            --shadow-md: 0 2px 6px rgba(60, 64, 67, 0.12);
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 16px;
+            --space-1: 4px;
+            --space-2: 8px;
+            --space-3: 12px;
+            --space-4: 16px;
+            --space-5: 20px;
+            --space-6: 24px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        html, body { height: 100%; }
+
+        body {
+            font-family: Inter, Roboto, "Segoe UI", Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            line-height: 1.45;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        header {
+            background: var(--header);
+            color: var(--text);
+            padding: 14px 28px;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            border-bottom: 1px solid var(--border);
+            box-shadow: var(--shadow-sm);
+            z-index: 10;
+        }
+
+        header svg { width: 32px; height: 32px; flex-shrink: 0; }
+        header h1 { font-size: 18px; font-weight: 650; letter-spacing: -0.2px; }
+        header .subtitle { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+        .main-container {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+            min-height: 0;
+            background: var(--bg);
+        }
+
+        .sidebar {
+            width: 328px;
+            background: var(--panel);
+            border-right: 1px solid var(--border);
+            padding: 22px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            overflow-y: auto;
+            flex-shrink: 0;
+            position: relative;
+        }
+
+        .sidebar::before {
+            content: "";
+            position: absolute;
+            top: 18px;
+            left: 0;
+            width: 3px;
+            height: 42px;
+            background: var(--primary);
+            border-radius: 0 3px 3px 0;
+        }
+
+        .section {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            padding-bottom: 2px;
+        }
+
+        .section-heading {
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--text-muted);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .control-group { display: flex; flex-direction: column; gap: 8px; }
+        .control-group label {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-muted);
+            letter-spacing: 0.2px;
+        }
+
+        select, button { font-family: inherit; font-size: 14px; }
+
+        select {
+            min-height: 44px;
+            padding: 10px 12px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            background: #fff;
+            color: var(--text);
+            cursor: pointer;
+            transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%235f6368' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 14px center;
+            padding-right: 36px;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.5);
+        }
+
+        select:hover { border-color: var(--border-strong); background: #fcfdff; }
+        select:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(26,115,232,0.14);
+        }
+        select:disabled {
+            background: var(--panel-subtle);
+            color: #9aa0a6;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        .divider { height: 1px; background: var(--border); margin: 2px 0; }
+
+        .radio-group {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            background: var(--panel-subtle);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 4px;
+            gap: 4px;
+        }
+        .radio-group label {
+            text-align: center;
+            padding: 10px 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-muted);
+            transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+            user-select: none;
+        }
+        .radio-group input { display: none; }
+        .radio-group input:checked + label {
+            background: #fff;
+            color: var(--primary-dark);
+            box-shadow: var(--shadow-sm);
+            border: 1px solid var(--border);
+        }
+
+        .action-row {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 10px;
+        }
+
+        .btn-explore,
+        .btn-secondary {
+            min-height: 44px;
+            padding: 11px 16px;
+            border: none;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-weight: 600;
+            letter-spacing: 0.2px;
+            transition: background-color 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+        }
+
+        .btn-explore {
+            background: var(--primary);
+            color: white;
+            box-shadow: var(--shadow-sm);
+        }
+        .btn-explore:hover { background: var(--primary-dark); box-shadow: var(--shadow-md); }
+        .btn-explore:active { transform: translateY(1px); }
+        .btn-explore:disabled { background: #aeb8c3; cursor: not-allowed; transform: none; box-shadow: none; }
+
+        .btn-secondary {
+            background: #fff;
+            color: var(--text);
+            border: 1px solid var(--border);
+        }
+        .btn-secondary:hover {
+            background: var(--panel-subtle);
+            border-color: var(--border-strong);
+        }
+
+        .graph-container {
+            flex: 1;
+            position: relative;
+            background: var(--canvas);
+            min-width: 0;
+            overflow: hidden;
+        }
+        .graph-container::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(var(--canvas-grid) 1px, transparent 1px),
+                linear-gradient(90deg, var(--canvas-grid) 1px, transparent 1px);
+            background-size: 28px 28px;
+            opacity: 0.35;
+            pointer-events: none;
+        }
+        #lineage-graph { width: 100%; height: 100%; position: relative; z-index: 1; }
+
+        .graph-topbar,
+        .status-bar,
+        .legend,
+        .direction-labels,
+        .detail-panel {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow-md);
+            position: absolute;
+            z-index: 3;
+        }
+
+        .graph-topbar {
+            top: 16px;
+            left: 16px;
+            display: none;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 12px;
+            border-radius: var(--radius-md);
+        }
+        .graph-topbar.visible { display: flex; }
+
+        .stat-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+            border: 1px solid var(--border);
+            background: #fff;
+            color: var(--text);
+            white-space: nowrap;
+        }
+        .stat-chip .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .status-bar {
+            bottom: 16px;
+            left: 16px;
+            padding: 9px 14px;
+            border-radius: var(--radius-md);
+            font-size: 12px;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+
+        .legend {
+            top: 16px;
+            right: 16px;
+            padding: 14px 16px;
+            border-radius: var(--radius-md);
+            font-size: 12px;
+            display: none;
+            min-width: 190px;
+        }
+        .legend.visible { display: block; }
+        .legend-title { font-weight: 700; margin-bottom: 10px; color: var(--text); }
+        .legend-item { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--text-muted); }
+        .legend-color { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0,0,0,0.08); }
+
+        .empty-state {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: var(--text-muted);
+            max-width: 420px;
+            padding: 24px;
+            z-index: 2;
+        }
+        .empty-state svg { width: 60px; height: 60px; margin-bottom: 16px; opacity: 0.35; }
+        .empty-state h3 { font-size: 19px; font-weight: 650; margin-bottom: 8px; color: var(--text); }
+        .empty-state p { font-size: 14px; color: var(--text-muted); }
+
+        .loading-overlay {
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(246,248,251,0.82); display: none;
+            align-items: center; justify-content: center; z-index: 5;
+        }
+        .loading-overlay.active { display: flex; }
+        .spinner {
+            width: 38px; height: 38px; border: 3px solid #dbe3ec;
+            border-top-color: var(--primary); border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .direction-labels {
+            top: 70px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: none;
+            align-items: center;
+            gap: 18px;
+            padding: 10px 18px;
+            border-radius: var(--radius-md);
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text-muted);
+        }
+        .direction-labels.visible { display: flex; }
+        .direction-labels .arrow { color: var(--text-soft); font-size: 15px; }
+        .direction-labels .upstream-label { color: var(--primary); }
+        .direction-labels .downstream-label { color: var(--success); }
+        .direction-labels .center-label { color: var(--warning); }
+
+        .detail-panel {
+            bottom: 16px;
+            right: 16px;
+            width: 372px;
+            max-height: 64%;
+            border-radius: var(--radius-lg);
+            font-size: 13px;
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .detail-panel.visible { display: flex; }
+        .detail-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--border);
+            gap: 8px;
+            background: var(--panel-subtle);
+        }
+        .detail-header-left {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+        }
+        .detail-header h3 {
+            font-size: 14px;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .detail-close {
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            color: var(--text-muted);
+            font-size: 20px;
+            line-height: 1;
+            padding: 2px 6px;
+            border-radius: 6px;
+            flex-shrink: 0;
+        }
+        .detail-close:hover { color: var(--text); background: #eef2f6; }
+        .detail-body {
+            padding: 14px 16px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            background: var(--panel);
+        }
+        .detail-row {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .detail-label {
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.45px;
+        }
+        .detail-value {
+            font-size: 13px;
+            color: var(--text);
+            word-break: break-word;
+        }
+        .type-badge,
+        .direction-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.2px;
+            flex-shrink: 0;
+        }
+        .type-badge { color: white; text-transform: uppercase; }
+        .type-badge.table { background: var(--primary); }
+        .type-badge.view { background: var(--purple); }
+        .type-badge.volume, .type-badge.file { background: var(--purple); }
+        .type-badge.notebook { background: var(--teal); }
+        .type-badge.selected { background: var(--warning); }
+
+        .direction-badge.upstream { background: var(--primary-soft); color: var(--primary); }
+        .direction-badge.downstream { background: var(--success-soft); color: var(--success); }
+        .direction-badge.center { background: var(--warning-soft); color: var(--warning); }
+
+        .col-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            max-height: 160px;
+            overflow-y: auto;
+        }
+        .col-chip {
+            padding: 4px 10px;
+            background: var(--panel-subtle);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            font-size: 12px;
+            color: var(--text);
+            font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+        }
+
+        @media (max-width: 1100px) {
+            .sidebar { width: 300px; padding: 20px 16px; }
+            .detail-panel { width: 330px; }
+            .graph-topbar { flex-wrap: wrap; max-width: calc(100% - 210px); }
+        }
+
+        @media (max-width: 780px) {
+            .main-container { flex-direction: column; }
+            .sidebar {
+                width: 100%;
+                border-right: none;
+                border-bottom: 1px solid var(--border);
+                max-height: 44vh;
+            }
+            .graph-topbar {
+                top: 12px;
+                left: 12px;
+                right: 12px;
+                max-width: none;
+            }
+            .detail-panel {
+                left: 16px;
+                right: 16px;
+                width: auto;
+                max-height: 52%;
+            }
+            .direction-labels {
+                top: 74px;
+                left: 16px;
+                right: 16px;
+                transform: none;
+                justify-content: center;
+                flex-wrap: wrap;
+            }
+            .legend {
+                top: auto;
+                bottom: 68px;
+                right: 16px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <svg viewBox="0 0 32 32" fill="none">
+            <path d="M16 2L4 9v14l12 7 12-7V9L16 2z" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+            <circle cx="16" cy="16" r="3" fill="#1a73e8"/>
+            <circle cx="8" cy="12" r="2" fill="#8ab4f8"/>
+            <circle cx="24" cy="12" r="2" fill="#8ab4f8"/>
+            <circle cx="8" cy="20" r="2" fill="#8ab4f8"/>
+            <circle cx="24" cy="20" r="2" fill="#8ab4f8"/>
+            <line x1="16" y1="16" x2="8" y2="12" stroke="#8ab4f8" stroke-width="1"/>
+            <line x1="16" y1="16" x2="24" y2="12" stroke="#8ab4f8" stroke-width="1"/>
+            <line x1="16" y1="16" x2="8" y2="20" stroke="#8ab4f8" stroke-width="1"/>
+            <line x1="16" y1="16" x2="24" y2="20" stroke="#8ab4f8" stroke-width="1"/>
+        </svg>
+        <div>
+            <h1>Unity Catalog Lineage Explorer</h1>
+            <div class="subtitle">Powered by Databricks</div>
+        </div>
+    </header>
+
+    <div class="main-container">
+        <div class="sidebar">
+            <div class="section">
+                <div class="section-heading">Asset Selection</div>
+                <div class="control-group">
+                    <label>Catalog</label>
+                    <select id="catalog-select"><option value="">Select a catalog...</option></select>
+                </div>
+                <div class="control-group">
+                    <label>Schema</label>
+                    <select id="schema-select" disabled><option value="">Select a schema...</option></select>
+                </div>
+                <div class="control-group">
+                    <label>Table</label>
+                    <select id="table-select" disabled><option value="">Select a table...</option></select>
+                </div>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="section">
+                <div class="section-heading">Exploration Mode</div>
+                <div class="control-group">
+                    <label>Lineage Level</label>
+                    <div class="radio-group">
+                        <input type="radio" name="lineage-level" id="level-table" value="table" checked>
+                        <label for="level-table">Table</label>
+                        <input type="radio" name="lineage-level" id="level-column" value="column">
+                        <label for="level-column">Column</label>
+                    </div>
+                </div>
+                <div class="control-group" id="column-group" style="display:none;">
+                    <label>Column</label>
+                    <select id="column-select" disabled><option value="">Select a column...</option></select>
+                </div>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="action-row">
+                <button class="btn-explore" id="btn-explore" disabled>Explore Lineage</button>
+                <button class="btn-secondary" id="btn-reset" type="button">Reset</button>
+            </div>
+        </div>
+
+        <div class="graph-container">
+            <div id="lineage-graph"></div>
+
+            <div class="graph-topbar" id="graph-topbar">
+                <span class="stat-chip"><span class="dot" style="background:#1a73e8;"></span><span id="stat-upstream">0 upstream</span></span>
+                <span class="stat-chip"><span class="dot" style="background:#188038;"></span><span id="stat-downstream">0 downstream</span></span>
+                <span class="stat-chip"><span class="dot" style="background:#b06000;"></span><span id="stat-focus">No selection</span></span>
+            </div>
+
+            <div class="direction-labels" id="direction-labels">
+                <span class="upstream-label">UPSTREAM (Sources)</span>
+                <span class="arrow">&rarr;</span>
+                <span class="center-label">SELECTED</span>
+                <span class="arrow">&rarr;</span>
+                <span class="downstream-label">DOWNSTREAM (Targets)</span>
+            </div>
+
+            <div class="empty-state" id="empty-state">
+                <svg viewBox="0 0 64 64" fill="none">
+                    <path d="M32 8L8 20v24l24 14 24-14V20L32 8z" stroke="currentColor" stroke-width="2"/>
+                    <circle cx="32" cy="32" r="5" stroke="currentColor" stroke-width="2"/>
+                    <circle cx="16" cy="24" r="3" stroke="currentColor" stroke-width="1.5"/>
+                    <circle cx="48" cy="24" r="3" stroke="currentColor" stroke-width="1.5"/>
+                    <circle cx="16" cy="40" r="3" stroke="currentColor" stroke-width="1.5"/>
+                    <circle cx="48" cy="40" r="3" stroke="currentColor" stroke-width="1.5"/>
+                </svg>
+                <h3>Select a table to explore</h3>
+                <p>Choose a catalog, schema, and table from the sidebar</p>
+            </div>
+
+            <div class="loading-overlay" id="loading"><div class="spinner"></div></div>
+
+            <div class="legend" id="legend">
+                <div class="legend-title">Legend</div>
+                <div id="legend-items"></div>
+            </div>
+
+            <div class="status-bar" id="status-bar" style="display:none;">
+                <div class="status-dot"></div>
+                <span id="status-text"></span>
+            </div>
+
+            <div class="detail-panel" id="detail-panel">
+                <div class="detail-header">
+                    <div class="detail-header-left">
+                        <span class="type-badge" id="detail-type-badge"></span>
+                        <h3 id="detail-title"></h3>
+                    </div>
+                    <button class="detail-close" id="detail-close">&times;</button>
+                </div>
+                <div class="detail-body" id="detail-body"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const catalogSelect = document.getElementById('catalog-select');
+        const schemaSelect = document.getElementById('schema-select');
+        const tableSelect = document.getElementById('table-select');
+        const columnSelect = document.getElementById('column-select');
+        const columnGroup = document.getElementById('column-group');
+        const btnExplore = document.getElementById('btn-explore');
+        const emptyState = document.getElementById('empty-state');
+        const loading = document.getElementById('loading');
+        const statusBar = document.getElementById('status-bar');
+        const statusText = document.getElementById('status-text');
+        const legend = document.getElementById('legend');
+        const legendItems = document.getElementById('legend-items');
+        const directionLabels = document.getElementById('direction-labels');
+        const detailPanel = document.getElementById('detail-panel');
+        const detailBody = document.getElementById('detail-body');
+        const detailTitle = document.getElementById('detail-title');
+        const detailTypeBadge = document.getElementById('detail-type-badge');
+        const detailClose = document.getElementById('detail-close');
+        const btnReset = document.getElementById('btn-reset');
+        const graphTopbar = document.getElementById('graph-topbar');
+        const statUpstream = document.getElementById('stat-upstream');
+        const statDownstream = document.getElementById('stat-downstream');
+        const statFocus = document.getElementById('stat-focus');
+
+        let network = null;
+
+        const COLORS = {
+            UPSTREAM: { bg: '#1a73e8', border: '#1557b0', font: '#ffffff' },
+            DOWNSTREAM: { bg: '#188038', border: '#146c2e', font: '#ffffff' },
+            CENTER: { bg: '#b06000', border: '#8a4b00', font: '#ffffff' },
+            FILE: { bg: '#5e35b1', border: '#512da8', font: '#ffffff' },
+            VOLUME: { bg: '#5e35b1', border: '#512da8', font: '#ffffff' },
+            NOTEBOOK: { bg: '#0f766e', border: '#0b5f59', font: '#ffffff' },
+        };
+
+        const TYPE_ICONS = {
+            TABLE: 'table', VIEW: 'view', VOLUME: 'volume',
+            FILE: 'file', NOTEBOOK: 'notebook',
+        };
+
+        async function fetchJSON(url) {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`API error: ${res.status}`);
+            return res.json();
+        }
+
+        function resetSelect(sel, placeholder) {
+            sel.innerHTML = `<option value="">${placeholder}</option>`;
+            sel.disabled = true;
+        }
+
+        async function loadCatalogs() {
+            try {
+                const catalogs = await fetchJSON('/api/catalogs');
+                catalogs.forEach(c => {
+                    const opt = document.createElement('option');
+                    opt.value = c; opt.textContent = c;
+                    catalogSelect.appendChild(opt);
+                });
+            } catch (e) { console.error('Failed to load catalogs:', e); }
+        }
+
+        catalogSelect.addEventListener('change', async () => {
+            resetSelect(schemaSelect, 'Loading...');
+            resetSelect(tableSelect, 'Select a table...');
+            resetSelect(columnSelect, 'Select a column...');
+            btnExplore.disabled = true;
+            if (!catalogSelect.value) { resetSelect(schemaSelect, 'Select a schema...'); return; }
+            try {
+                const schemas = await fetchJSON(`/api/schemas?catalog=${encodeURIComponent(catalogSelect.value)}`);
+                resetSelect(schemaSelect, 'Select a schema...');
+                schemaSelect.disabled = false;
+                schemas.forEach(s => {
+                    const opt = document.createElement('option');
+                    opt.value = s; opt.textContent = s;
+                    schemaSelect.appendChild(opt);
+                });
+            } catch (e) { resetSelect(schemaSelect, 'Error loading schemas'); }
+        });
+
+        schemaSelect.addEventListener('change', async () => {
+            resetSelect(tableSelect, 'Loading...');
+            resetSelect(columnSelect, 'Select a column...');
+            btnExplore.disabled = true;
+            if (!schemaSelect.value) { resetSelect(tableSelect, 'Select a table...'); return; }
+            try {
+                const tables = await fetchJSON(`/api/tables?catalog=${encodeURIComponent(catalogSelect.value)}&schema=${encodeURIComponent(schemaSelect.value)}`);
+                resetSelect(tableSelect, 'Select a table...');
+                tableSelect.disabled = false;
+                tables.forEach(t => {
+                    const opt = document.createElement('option');
+                    opt.value = t; opt.textContent = t;
+                    tableSelect.appendChild(opt);
+                });
+            } catch (e) { resetSelect(tableSelect, 'Error loading tables'); }
+        });
+
+        tableSelect.addEventListener('change', async () => {
+            btnExplore.disabled = !tableSelect.value;
+            resetSelect(columnSelect, 'Select a column...');
+            if (tableSelect.value && document.querySelector('input[name="lineage-level"]:checked').value === 'column') {
+                await loadColumns();
+            }
+        });
+
+        async function loadColumns() {
+            if (!catalogSelect.value || !schemaSelect.value || !tableSelect.value) return;
+            resetSelect(columnSelect, 'Loading...');
+            try {
+                const columns = await fetchJSON(
+                    `/api/columns?catalog=${encodeURIComponent(catalogSelect.value)}&schema=${encodeURIComponent(schemaSelect.value)}&table=${encodeURIComponent(tableSelect.value)}`
+                );
+                resetSelect(columnSelect, 'Select a column...');
+                columnSelect.disabled = false;
+                columns.forEach(c => {
+                    const opt = document.createElement('option');
+                    opt.value = c; opt.textContent = c;
+                    columnSelect.appendChild(opt);
+                });
+            } catch (e) { resetSelect(columnSelect, 'Error loading columns'); }
+        }
+
+        document.querySelectorAll('input[name="lineage-level"]').forEach(radio => {
+            radio.addEventListener('change', async (e) => {
+                if (e.target.value === 'column') {
+                    columnGroup.style.display = 'flex';
+                    if (tableSelect.value) await loadColumns();
+                } else { columnGroup.style.display = 'none'; }
+                updateExploreButton();
+            });
+        });
+
+        columnSelect.addEventListener('change', updateExploreButton);
+
+        function updateExploreButton() {
+            const level = document.querySelector('input[name="lineage-level"]:checked').value;
+            btnExplore.disabled = level === 'table' ? !tableSelect.value : !columnSelect.value;
+        }
+
+        btnExplore.addEventListener('click', exploreLineage);
+        btnReset.addEventListener('click', resetExplorer);
+
+        detailClose.addEventListener('click', () => {
+            detailPanel.classList.remove('visible');
+        });
+
+
+        function resetExplorer() {
+            catalogSelect.value = '';
+            resetSelect(schemaSelect, 'Select a schema...');
+            resetSelect(tableSelect, 'Select a table...');
+            resetSelect(columnSelect, 'Select a column...');
+            columnGroup.style.display = 'none';
+            document.getElementById('level-table').checked = true;
+            btnExplore.disabled = true;
+            emptyState.style.display = 'block';
+            emptyState.querySelector('h3').textContent = 'Select a table to explore';
+            emptyState.querySelector('p').textContent = 'Choose a catalog, schema, and table from the sidebar';
+            statusBar.style.display = 'none';
+            legend.classList.remove('visible');
+            directionLabels.classList.remove('visible');
+            detailPanel.classList.remove('visible');
+            graphTopbar.classList.remove('visible');
+            statUpstream.textContent = '0 upstream';
+            statDownstream.textContent = '0 downstream';
+            statFocus.textContent = 'No selection';
+            if (network) { network.destroy(); network = null; }
+            document.getElementById('lineage-graph').innerHTML = '';
+        }
+
+        async function exploreLineage() {
+            const level = document.querySelector('input[name="lineage-level"]:checked').value;
+            const catalog = catalogSelect.value;
+            const schema = schemaSelect.value;
+            const table = tableSelect.value;
+
+            emptyState.style.display = 'none';
+            detailPanel.classList.remove('visible');
+            loading.classList.add('active');
+
+            try {
+                let data;
+                if (level === 'table') {
+                    data = await fetchJSON(
+                        `/api/lineage/table?catalog=${encodeURIComponent(catalog)}&schema=${encodeURIComponent(schema)}&table=${encodeURIComponent(table)}`
+                    );
+                } else {
+                    const column = columnSelect.value;
+                    data = await fetchJSON(
+                        `/api/lineage/column?catalog=${encodeURIComponent(catalog)}&schema=${encodeURIComponent(schema)}&table=${encodeURIComponent(table)}&column=${encodeURIComponent(column)}`
+                    );
+                }
+                renderGraph(data, level);
+            } catch (e) {
+                console.error('Lineage fetch error:', e);
+                alert('Failed to fetch lineage data.');
+            } finally {
+                loading.classList.remove('active');
+            }
+        }
+
+        function getNodeLabel(n) {
+            const typeTag = (n.type || 'TABLE').toUpperCase();
+            const shortLabel = n.label;
+            // Show type prefix in the node label
+            if (['VOLUME', 'FILE', 'NOTEBOOK'].includes(typeTag)) {
+                return `[${typeTag}]\n${shortLabel}`;
+            }
+            if (typeTag === 'VIEW') {
+                return `[VIEW]\n${shortLabel}`;
+            }
+            return `[TABLE]\n${shortLabel}`;
+        }
+
+        function renderGraph(data, level) {
+            const container = document.getElementById('lineage-graph');
+
+            if (data.nodes.length <= 1) {
+                emptyState.style.display = 'block';
+                emptyState.querySelector('h3').textContent = 'No lineage found';
+                emptyState.querySelector('p').textContent = 'This asset has no upstream or downstream dependencies.';
+                statusBar.style.display = 'none';
+                legend.classList.remove('visible');
+                directionLabels.classList.remove('visible');
+                detailPanel.classList.remove('visible');
+                graphTopbar.classList.remove('visible');
+                if (network) { network.destroy(); network = null; }
+                return;
+            }
+
+            const nodes = data.nodes.map(n => {
+                const isCenter = n.id === data.center;
+                const direction = n.direction || 'center';
+                const nodeType = (n.type || '').toUpperCase();
+                let color;
+
+                if (isCenter) {
+                    color = COLORS.CENTER;
+                } else if (COLORS[nodeType]) {
+                    color = COLORS[nodeType];
+                } else if (direction === 'upstream') {
+                    color = COLORS.UPSTREAM;
+                } else {
+                    color = COLORS.DOWNSTREAM;
+                }
+
+                return {
+                    id: n.id,
+                    label: level === 'table' ? getNodeLabel(n) : n.label,
+                    shape: 'box',
+                    color: {
+                        background: color.bg, border: color.border,
+                        highlight: { background: color.bg, border: '#ff6f00' },
+                        hover: { background: color.bg, border: '#ff6f00' },
+                    },
+                    font: {
+                        color: color.font, size: 13,
+                        face: 'Inter, Segoe UI, Arial, sans-serif',
+                        bold: isCenter,
+                        multi: 'html',
+                    },
+                    borderWidth: isCenter ? 2.5 : 1.5,
+                    borderWidthSelected: 3,
+                    margin: { top: 10, bottom: 10, left: 14, right: 14 },
+                    shadow: { enabled: true, color: 'rgba(60,64,67,0.16)', size: 4, x: 0, y: 2 },
+                };
+            });
+
+            const edges = data.edges.map(e => {
+                const isUpstream = e.to === data.center;
+                return {
+                    from: e.from, to: e.to,
+                    arrows: {
+                        to: { enabled: true, scaleFactor: 0.5, type: 'arrow' },
+                    },
+                    endPointOffset: { to: 10 },
+                    color: {
+                        color: isUpstream ? '#8ab4f8' : '#81c995',
+                        highlight: '#b06000',
+                        hover: isUpstream ? '#1a73e8' : '#188038',
+                    },
+                    width: 2.2,
+                    smooth: {
+                        enabled: true,
+                        type: 'curvedCW',
+                        roundness: 0.15,
+                    },
+                };
+            });
+
+            const isColumnLevel = level === 'column';
+            const options = {
+                layout: {
+                    hierarchical: {
+                        direction: 'LR',
+                        sortMethod: 'directed',
+                        levelSeparation: isColumnLevel ? 320 : 280,
+                        nodeSpacing: isColumnLevel ? 50 : 70,
+                        treeSpacing: 80,
+                        parentCentralization: true,
+                        blockShifting: true,
+                        edgeMinimization: true,
+                    },
+                },
+                physics: false,
+                interaction: { hover: true, tooltipDelay: 200, zoomView: true, dragView: true },
+                nodes: { borderWidth: 1.5 },
+                edges: {
+                    length: 200,
+                },
+            };
+
+            if (network) network.destroy();
+            network = new vis.Network(container, { nodes, edges }, options);
+
+            // Click node to show detail panel
+            network.on('click', (params) => {
+                if (params.nodes.length > 0) {
+                    const nodeId = params.nodes[0];
+                    const node = data.nodes.find(n => n.id === nodeId);
+                    if (node) showDetailPanel(node, data.center);
+                } else {
+                    detailPanel.classList.remove('visible');
+                }
+            });
+
+            const upstreamCount = data.nodes.filter(n => n.direction === 'upstream').length;
+            const downstreamCount = data.nodes.filter(n => n.direction === 'downstream').length;
+            statusText.textContent = `${data.nodes.length} nodes | ${upstreamCount} upstream | ${downstreamCount} downstream`;
+            statusBar.style.display = 'flex';
+            statUpstream.textContent = `${upstreamCount} upstream`;
+            statDownstream.textContent = `${downstreamCount} downstream`;
+            statFocus.textContent = `${level === 'table' ? 'Table' : 'Column'} view`;
+            graphTopbar.classList.add('visible');
+
+            legendItems.innerHTML = '';
+            addLegendItem('Upstream (Source)', COLORS.UPSTREAM.bg);
+            addLegendItem('Selected', COLORS.CENTER.bg);
+            addLegendItem('Downstream (Target)', COLORS.DOWNSTREAM.bg);
+            const types = new Set(data.nodes.map(n => (n.type || '').toUpperCase()));
+            if (types.has('FILE') || types.has('VOLUME')) addLegendItem('File / Volume', COLORS.FILE.bg);
+            if (types.has('NOTEBOOK')) addLegendItem('Notebook', COLORS.NOTEBOOK.bg);
+            legend.classList.add('visible');
+
+            directionLabels.classList.add('visible');
+            network.fit({ animation: { duration: 400, easingFunction: 'easeInOutQuad' } });
+        }
+
+        function showDetailPanel(node, centerId) {
+            const isCenter = node.id === centerId;
+            const nodeType = (node.type || 'TABLE').toUpperCase();
+            const direction = node.direction || 'center';
+            const meta = node.metadata || {};
+
+            // Type badge
+            const badgeClass = isCenter ? 'selected' : nodeType.toLowerCase();
+            detailTypeBadge.className = `type-badge ${badgeClass}`;
+            detailTypeBadge.textContent = isCenter ? 'SELECTED' : nodeType;
+
+            // Title
+            detailTitle.textContent = node.label;
+            statFocus.textContent = node.label.length > 32 ? `${node.label.slice(0, 32)}…` : node.label;
+
+            // Build body
+            let html = '';
+
+            // Direction
+            html += `<div class="detail-row">
+                <span class="detail-label">Direction</span>
+                <span><span class="direction-badge ${direction}">${direction.toUpperCase()}</span></span>
+            </div>`;
+
+            // Full name
+            html += `<div class="detail-row">
+                <span class="detail-label">Full Name</span>
+                <span class="detail-value">${escapeHtml(node.fullName)}</span>
+            </div>`;
+
+            // Asset type
+            html += `<div class="detail-row">
+                <span class="detail-label">Asset Type</span>
+                <span class="detail-value">${escapeHtml(nodeType)}</span>
+            </div>`;
+
+            // Catalog & Schema for tables/views
+            if (meta.catalog) {
+                html += `<div class="detail-row">
+                    <span class="detail-label">Catalog</span>
+                    <span class="detail-value">${escapeHtml(meta.catalog)}</span>
+                </div>`;
+            }
+            if (meta.schema) {
+                html += `<div class="detail-row">
+                    <span class="detail-label">Schema</span>
+                    <span class="detail-value">${escapeHtml(meta.schema)}</span>
+                </div>`;
+            }
+
+            // Volume-specific metadata
+            if (nodeType === 'VOLUME' || nodeType === 'FILE') {
+                if (meta.securable_name) {
+                    html += `<div class="detail-row">
+                        <span class="detail-label">Volume Name</span>
+                        <span class="detail-value">${escapeHtml(meta.securable_name)}</span>
+                    </div>`;
+                }
+                if (meta.volume) {
+                    html += `<div class="detail-row">
+                        <span class="detail-label">Volume</span>
+                        <span class="detail-value">${escapeHtml(meta.volume)}</span>
+                    </div>`;
+                }
+                if (meta.path) {
+                    html += `<div class="detail-row">
+                        <span class="detail-label">File Path</span>
+                        <span class="detail-value" style="font-family:'SF Mono',Menlo,monospace;font-size:12px;">${escapeHtml(meta.path)}</span>
+                    </div>`;
+                }
+                if (meta.storage_location) {
+                    html += `<div class="detail-row">
+                        <span class="detail-label">Storage Location</span>
+                        <span class="detail-value" style="font-family:'SF Mono',Menlo,monospace;font-size:11px;">${escapeHtml(meta.storage_location)}</span>
+                    </div>`;
+                }
+            }
+
+            // Notebook path
+            if (nodeType === 'NOTEBOOK' && meta.path) {
+                html += `<div class="detail-row">
+                    <span class="detail-label">Notebook Path</span>
+                    <span class="detail-value" style="font-family:'SF Mono',Menlo,monospace;font-size:12px;">${escapeHtml(meta.path)}</span>
+                </div>`;
+            }
+
+            // Columns for tables/views
+            if (node.columns && node.columns.length > 0) {
+                html += `<div class="detail-row">
+                    <span class="detail-label">Columns (${node.columns.length})</span>
+                    <div class="col-list">
+                        ${node.columns.map(c => `<span class="col-chip">${escapeHtml(c)}</span>`).join('')}
+                    </div>
+                </div>`;
+            }
+
+            detailBody.innerHTML = html;
+            detailPanel.classList.add('visible');
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        function addLegendItem(label, color) {
+            const div = document.createElement('div');
+            div.className = 'legend-item';
+            div.innerHTML = `<div class="legend-color" style="background:${color}"></div><span>${label}</span>`;
+            legendItems.appendChild(div);
+        }
+
+        loadCatalogs();
+    </script>
+</body>
+</html>

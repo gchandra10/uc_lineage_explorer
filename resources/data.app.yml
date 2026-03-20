@@ -1,0 +1,6 @@
+resources:
+  apps:
+    web-app:
+      name: "uc-lineage-explorer"
+      source_code_path: ../app
+      description: "A JS app"
